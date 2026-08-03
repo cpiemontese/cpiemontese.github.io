@@ -59,8 +59,9 @@ export function IntervalPreSessionOptions({
       {anchorType === ANCHOR_FIXED && (
         <div className="mb-4">
           <p className="mb-2 text-sm text-gray-500">{lang === EN ? 'Fixed note' : 'Nota fissa'}</p>
-          <div className="flex justify-center">
+          <div className="flex flex-wrap justify-center gap-2 mb-4">
             <select
+              id="fixed-root-select"
               className="px-3 py-2 rounded-full text-sm bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200"
               value={fixedRoot}
               onChange={(event) => setFixedRoot(event.target.value)}
@@ -71,6 +72,16 @@ export function IntervalPreSessionOptions({
                 </option>
               ))}
             </select>
+
+            <button
+              className={getSelectableButtonClass()}
+              onClick={() => {
+                setFixedRoot(USEFUL_ROOTS[Math.floor(Math.random() * USEFUL_ROOTS.length)])
+                document.getElementById('fixed-root-select').value = fixedRoot
+              }}
+            >
+              {lang === EN ? 'Randomize' : 'Randomizza'}
+            </button>
           </div>
         </div>
       )}
