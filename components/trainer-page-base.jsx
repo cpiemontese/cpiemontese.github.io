@@ -73,8 +73,11 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
     targetNote,
     activeRoot,
     activeInterval,
+    isCountdown,
     isRunning,
+    isSessionActive,
     isShowingRecap,
+    countdownNotesRemaining,
     closeRecap,
     correctAnswers,
     errorMessage,
@@ -144,6 +147,10 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
                     ? lang === EN
                       ? 'Session completed'
                       : 'Sessione completata'
+                    : isCountdown
+                    ? lang === EN
+                      ? `Countdown: ${countdownNotesRemaining} notes left`
+                      : `Countdown: ${countdownNotesRemaining} note rimanenti`
                     : isRunning
                     ? `${getExerciseLabel(lang, noteOnly, anchorType, isChained, direction)} • ${minutes}m`
                     : lang === EN
@@ -157,7 +164,7 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
               </TrainerStatusPill>
             </div>
 
-            {!isRunning && !isShowingRecap && (
+            {!isSessionActive && !isShowingRecap && (
               <div className="w-full max-w-xl mb-6 p-2">
                 {noteOnly ? (
                   <NotePreSessionOptions />
@@ -230,7 +237,7 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
               </div>
             )}
 
-            {!isRunning && !isShowingRecap && (
+            {!isSessionActive && !isShowingRecap && (
               <>
                 <button className={ACTION_BUTTON_CLASS} onClick={startSession} data-control="true">
                   {lang === EN ? 'Start' : 'Avvia'}
@@ -268,7 +275,7 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
               </>
             )}
 
-            {isRunning && (
+            {isSessionActive && (
               <>
                 {noteOnly ? (
                   <NoteRunningPrompt targetNote={targetNote} />
@@ -280,14 +287,24 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
                     activeRoot={activeRoot}
                   />
                 )}
-                <p className="text-lg mb-2">
-                  {lang === EN ? 'Time left' : 'Tempo rimanente'}: {formatRemaining(remainingMs)}
-                </p>
+                {isCountdown ? (
+                  <p className="text-lg mb-2">
+                    {lang === EN ? 'Countdown notes left' : 'Note countdown rimanenti'}: {countdownNotesRemaining}
+                  </p>
+                ) : (
+                  <p className="text-lg mb-2">
+                    {lang === EN ? 'Time left' : 'Tempo rimanente'}: {formatRemaining(remainingMs)}
+                  </p>
+                )}
                 <p className="text-lg mb-6">
                   {lang === EN ? 'Completed' : 'Completati'}: {correctAnswers}
                 </p>
                 <p className="text-xs mb-3 text-gray-500">
-                  {lang === EN
+                  {isCountdown
+                    ? lang === EN
+                      ? 'Play/sing 5 warm-up notes. Timer and stats start after the countdown.'
+                      : 'Suona/canta 5 note di avvio. Timer e statistiche partono dopo il countdown.'
+                    : lang === EN
                     ? isMicEnabled
                       ? 'Play/sing the target or tap/click anywhere to continue.'
                       : 'Mic is off: tap/click anywhere to continue.'

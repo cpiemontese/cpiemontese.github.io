@@ -14,8 +14,10 @@ const MIC_RELEASE_CENTS_MARGIN = 25
 const MIC_RELEASE_FRAMES_REQUIRED = 2
 const MIC_MATCH_HOLD_MS = 90
 const MODE_IDLE = 'idle'
+const MODE_COUNTDOWN = 'countdown'
 const MODE_RUNNING = 'running'
 const MODE_RECAP = 'recap'
+const COUNTDOWN_NOTES_REQUIRED = 5
 const CALIBRATION_IDLE = 'idle'
 const CALIBRATION_NOISE = 'noise'
 const CALIBRATION_PLAY = 'play'
@@ -190,6 +192,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   const [targetNote, setTargetNote] = useState(null)
   const [activePrompt, setActivePrompt] = useState({ root: null, interval: null })
   const [mode, setMode] = useState(MODE_IDLE)
+  const [countdownNotesRemaining, setCountdownNotesRemaining] = useState(0)
   const [correctAnswers, setCorrectAnswers] = useState(0)
   const [errorMessage, setErrorMessage] = useState(null)
   const [remainingMs, setRemainingMs] = useState(0)
@@ -232,11 +235,14 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   const micAwaitingReleaseRef = useRef(false)
   const micReleaseFramesRef = useRef(0)
   const matchedSinceRef = useRef(null)
+  const modeRef = useRef(MODE_IDLE)
 
   const [sessionElapsedMs, setSessionElapsedMs] = useState(null)
   const activeRoot = activePrompt.root
   const activeInterval = activePrompt.interval
+  const isCountdown = mode === MODE_COUNTDOWN
   const isRunning = mode === MODE_RUNNING
+  const isSessionActive = isCountdown || isRunning
   const isShowingRecap = mode === MODE_RECAP
 
   const sessionDurationMs = useMemo(() => minutes * 60 * 1000, [minutes])
@@ -248,6 +254,10 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   useEffect(() => {
     calibrationPhaseRef.current = calibrationPhase
   }, [calibrationPhase])
+
+  useEffect(() => {
+    modeRef.current = mode
+  }, [mode])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -465,7 +475,10 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     cleanupTimer()
     if (sessionStartedAtRef.current) {
       setSessionElapsedMs(Math.max(0, performance.now() - sessionStartedAtRef.current))
+    } else {
+      setSessionElapsedMs(0)
     }
+    setCountdownNotesRemaining(0)
     setMode(MODE_RECAP)
     cleanupAudio()
   }
@@ -485,8 +498,10 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     }, 100)
   }
 
-  const advancePrompt = (now = performance.now()) => {
-    setCorrectAnswers((prev) => prev + 1)
+  const advancePrompt = (now = performance.now(), shouldCount = true) => {
+    if (shouldCount) {
+      setCorrectAnswers((prev) => prev + 1)
+    }
 
     if (noteOnly) {
       const nextTarget = getRandomNote(targetNoteRef.current)
@@ -513,9 +528,32 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     micReleaseFramesRef.current = 0
   }
 
+  const completeCountdownIfNeeded = (now = performance.now()) => {
+    if (modeRef.current !== MODE_COUNTDOWN) return
+
+    setCountdownNotesRemaining((prev) => {
+      const next = Math.max(0, prev - 1)
+
+      if (next === 0) {
+        sessionStartedAtRef.current = now
+        sessionEndAtRef.current = now + sessionDurationMs
+        setMode(MODE_RUNNING)
+        setRemainingMs(sessionDurationMs)
+        startTimer()
+      }
+
+      return next
+    })
+  }
+
   const runDetectionLoop = () => {
     const analyser = analyserRef.current
-    if (!analyser || (!sessionEndAtRef.current && !isMicTestRunningRef.current) || !isMicEnabled) return
+    if (
+      !analyser ||
+      (!isMicTestRunningRef.current && modeRef.current !== MODE_RUNNING && modeRef.current !== MODE_COUNTDOWN) ||
+      !isMicEnabled
+    )
+      return
 
     const now = performance.now()
 
@@ -665,7 +703,12 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
       const isOutOfCooldown = now - lastAdvanceAtRef.current >= MIC_ADVANCE_COOLDOWN_MS
 
       if (hasHold && hasHeldLongEnough && isOutOfCooldown) {
-        advancePrompt(now)
+        if (modeRef.current === MODE_COUNTDOWN) {
+          advancePrompt(now, false)
+          completeCountdownIfNeeded(now)
+        } else {
+          advancePrompt(now)
+        }
       }
     } else {
       matchedFramesRef.current = 0
@@ -754,6 +797,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
 
     setErrorMessage(null)
     setMode(MODE_IDLE)
+    setCountdownNotesRemaining(COUNTDOWN_NOTES_REQUIRED)
     setCorrectAnswers(0)
 
     if (noteOnly) {
@@ -785,11 +829,9 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     micReleaseFramesRef.current = 0
     setRemainingMs(sessionDurationMs)
     setSessionElapsedMs(null)
-
-    sessionStartedAtRef.current = performance.now()
-    sessionEndAtRef.current = performance.now() + sessionDurationMs
-    setMode(MODE_RUNNING)
-    startTimer()
+    sessionStartedAtRef.current = null
+    sessionEndAtRef.current = null
+    setMode(MODE_COUNTDOWN)
 
     if (!isMicEnabled) {
       cleanupAudio()
@@ -814,20 +856,37 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   }
 
   const stopSession = () => {
+    if (modeRef.current === MODE_COUNTDOWN) {
+      cleanupTimer()
+      cleanupAudio()
+      sessionStartedAtRef.current = null
+      sessionEndAtRef.current = null
+      setCountdownNotesRemaining(0)
+      setSessionElapsedMs(null)
+      setMode(MODE_IDLE)
+      return
+    }
+
     endSession()
   }
 
   const manualAdvance = (now = performance.now()) => {
-    if (!isRunning) return
+    if (!isSessionActive) return
 
     const isOutOfCooldown = now - lastAdvanceAtRef.current >= MANUAL_ADVANCE_COOLDOWN_MS
     if (!isOutOfCooldown) return
+
+    if (modeRef.current === MODE_COUNTDOWN) {
+      advancePrompt(now, false)
+      completeCountdownIfNeeded(now)
+      return
+    }
 
     advancePrompt(now)
   }
 
   const handleMainAreaPointerDown = (event) => {
-    if (!isRunning) return
+    if (!isSessionActive) return
     if (event.target.closest('[data-control="true"]')) return
     if (event.pointerType === 'mouse' && event.button !== 0) return
 
@@ -842,7 +901,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   const equivalent100NotesSeconds = notesPerSecondValue > 0 ? 100 / notesPerSecondValue : null
 
   const handleMainAreaClick = (event) => {
-    if (!isRunning) return
+    if (!isSessionActive) return
     if (event.target.closest('[data-control="true"]')) return
 
     // If pointerdown already advanced this interaction, skip click fallback.
@@ -866,8 +925,11 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     activeRoot,
     activeInterval,
     mode,
+    isCountdown,
     isRunning,
+    isSessionActive,
     isShowingRecap,
+    countdownNotesRemaining,
     closeRecap,
     correctAnswers,
     errorMessage,
