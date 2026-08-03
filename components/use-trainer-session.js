@@ -17,6 +17,8 @@ const MODE_IDLE = 'idle'
 const MODE_COUNTDOWN = 'countdown'
 const MODE_RUNNING = 'running'
 const MODE_RECAP = 'recap'
+export const SESSION_MODE_TIMED = 'timed'
+export const SESSION_MODE_FREE = 'free'
 const COUNTDOWN_NOTES_REQUIRED = 5
 const CALIBRATION_IDLE = 'idle'
 const CALIBRATION_NOISE = 'noise'
@@ -183,11 +185,13 @@ function recoverSubharmonicFrequency(frequency, minFrequencyHz, maxFrequencyHz) 
   return null
 }
 
-export function useTrainerSession({ noteOnly = false, forceMic = false, defaultMicEnabled = true }) {
+export function useTrainerSession({ noteOnly = false, forceMic = false }) {
   const [anchorType, setAnchorType] = useState(ANCHOR_DYNAMIC)
   const [isChained, setIsChained] = useState(false)
   const [direction, setDirection] = useState(DIRECTION_FORWARD)
+  const [sessionMode, setSessionMode] = useState(SESSION_MODE_TIMED)
   const [minutes, setMinutes] = useState(2)
+  const [targetNotes, setTargetNotes] = useState(100)
   const [fixedRoot, setFixedRoot] = useState('C')
   const [targetNote, setTargetNote] = useState(null)
   const [activePrompt, setActivePrompt] = useState({ root: null, interval: null })
@@ -201,7 +205,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   const [centsToTarget, setCentsToTarget] = useState(null)
   const [inputLevel, setInputLevel] = useState(0)
   const [isDebugEnabled, setIsDebugEnabled] = useState(false)
-  const [isMicEnabled, setIsMicEnabled] = useState(forceMic ? true : defaultMicEnabled)
+  const [isMicEnabled, setIsMicEnabled] = useState(forceMic)
   const [micSettings, setMicSettings] = useState(DEFAULT_MIC_SETTINGS)
   const [isMicTestRunning, setIsMicTestRunning] = useState(false)
   const [isMicSettingsVisible, setIsMicSettingsVisible] = useState(false)
@@ -236,6 +240,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   const micReleaseFramesRef = useRef(0)
   const matchedSinceRef = useRef(null)
   const modeRef = useRef(MODE_IDLE)
+  const correctAnswersRef = useRef(0)
 
   const [sessionElapsedMs, setSessionElapsedMs] = useState(null)
   const activeRoot = activePrompt.root
@@ -244,6 +249,8 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   const isRunning = mode === MODE_RUNNING
   const isSessionActive = isCountdown || isRunning
   const isShowingRecap = mode === MODE_RECAP
+  const isFreeMode = sessionMode === SESSION_MODE_FREE
+  const remainingNotes = Math.max(0, targetNotes - correctAnswers)
 
   const sessionDurationMs = useMemo(() => minutes * 60 * 1000, [minutes])
 
@@ -258,6 +265,10 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
   useEffect(() => {
     modeRef.current = mode
   }, [mode])
+
+  useEffect(() => {
+    correctAnswersRef.current = correctAnswers
+  }, [correctAnswers])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -471,7 +482,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     }))
   }
 
-  const endSession = () => {
+  const endSessionWithRecap = () => {
     cleanupTimer()
     if (sessionStartedAtRef.current) {
       setSessionElapsedMs(Math.max(0, performance.now() - sessionStartedAtRef.current))
@@ -481,6 +492,16 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     setCountdownNotesRemaining(0)
     setMode(MODE_RECAP)
     cleanupAudio()
+  }
+
+  const endSessionWithoutRecap = () => {
+    cleanupTimer()
+    cleanupAudio()
+    sessionStartedAtRef.current = null
+    sessionEndAtRef.current = null
+    setSessionElapsedMs(null)
+    setCountdownNotesRemaining(0)
+    setMode(MODE_IDLE)
   }
 
   const startTimer = () => {
@@ -493,14 +514,27 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
       setRemainingMs(newRemaining)
 
       if (newRemaining <= 0) {
-        endSession()
+        endSessionWithRecap()
       }
     }, 100)
   }
 
+  const shouldEndFreeSession = (nextCorrectAnswers) => {
+    return sessionMode === SESSION_MODE_FREE && nextCorrectAnswers >= targetNotes
+  }
+
   const advancePrompt = (now = performance.now(), shouldCount = true) => {
+    let nextCorrectAnswers = correctAnswersRef.current
+
     if (shouldCount) {
-      setCorrectAnswers((prev) => prev + 1)
+      nextCorrectAnswers += 1
+      correctAnswersRef.current = nextCorrectAnswers
+      setCorrectAnswers(nextCorrectAnswers)
+
+      if (shouldEndFreeSession(nextCorrectAnswers)) {
+        endSessionWithoutRecap()
+        return
+      }
     }
 
     if (noteOnly) {
@@ -536,10 +570,17 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
 
       if (next === 0) {
         sessionStartedAtRef.current = now
-        sessionEndAtRef.current = now + sessionDurationMs
         setMode(MODE_RUNNING)
-        setRemainingMs(sessionDurationMs)
-        startTimer()
+
+        if (sessionMode === SESSION_MODE_TIMED) {
+          sessionEndAtRef.current = now + sessionDurationMs
+          setRemainingMs(sessionDurationMs)
+          startTimer()
+        } else {
+          sessionEndAtRef.current = null
+          setRemainingMs(0)
+          cleanupTimer()
+        }
       }
 
       return next
@@ -799,6 +840,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     setMode(MODE_IDLE)
     setCountdownNotesRemaining(COUNTDOWN_NOTES_REQUIRED)
     setCorrectAnswers(0)
+    correctAnswersRef.current = 0
 
     if (noteOnly) {
       const firstTarget = getRandomNote(targetNoteRef.current)
@@ -827,7 +869,7 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     lastAdvanceAtRef.current = 0
     micAwaitingReleaseRef.current = false
     micReleaseFramesRef.current = 0
-    setRemainingMs(sessionDurationMs)
+    setRemainingMs(sessionMode === SESSION_MODE_TIMED ? sessionDurationMs : 0)
     setSessionElapsedMs(null)
     sessionStartedAtRef.current = null
     sessionEndAtRef.current = null
@@ -867,7 +909,12 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
       return
     }
 
-    endSession()
+    if (sessionMode === SESSION_MODE_FREE) {
+      endSessionWithoutRecap()
+      return
+    }
+
+    endSessionWithRecap()
   }
 
   const manualAdvance = (now = performance.now()) => {
@@ -917,8 +964,14 @@ export function useTrainerSession({ noteOnly = false, forceMic = false, defaultM
     setIsChained,
     direction,
     setDirection,
+    sessionMode,
+    setSessionMode,
+    isFreeMode,
     minutes,
     setMinutes,
+    targetNotes,
+    setTargetNotes,
+    remainingNotes,
     fixedRoot,
     setFixedRoot,
     targetNote,

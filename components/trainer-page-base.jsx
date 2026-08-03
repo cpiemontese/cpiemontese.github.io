@@ -5,7 +5,13 @@ import { MicTuningPanel } from './mic-tuning-panel'
 import { NotePreSessionOptions } from './note-pre-session-options'
 import { NoteRunningPrompt } from './note-running-prompt'
 import { TrainerStatusPill } from './trainer-ui'
-import { ANCHOR_FIXED, DIRECTION_FORWARD, useTrainerSession } from './use-trainer-session'
+import {
+  ANCHOR_FIXED,
+  DIRECTION_FORWARD,
+  SESSION_MODE_FREE,
+  SESSION_MODE_TIMED,
+  useTrainerSession,
+} from './use-trainer-session'
 
 function getExerciseLabel(lang, noteOnly, anchorType, isChained, direction) {
   if (noteOnly) {
@@ -58,7 +64,7 @@ function getToggleButtonClass(isEnabled) {
   return TOGGLE_BUTTON_BASE_CLASS
 }
 
-export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaultMicEnabled = true }) {
+export function IntervalTrainerPage({ noteOnly = false, forceMic = false }) {
   const {
     anchorType,
     setAnchorType,
@@ -66,8 +72,14 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
     setIsChained,
     direction,
     setDirection,
+    sessionMode,
+    setSessionMode,
+    isFreeMode,
     minutes,
     setMinutes,
+    targetNotes,
+    setTargetNotes,
+    remainingNotes,
     fixedRoot,
     setFixedRoot,
     targetNote,
@@ -114,7 +126,7 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
     handleMainAreaPointerDown,
     handleMainAreaClick,
     isMicTestRunningRef,
-  } = useTrainerSession({ noteOnly, forceMic, defaultMicEnabled })
+  } = useTrainerSession({ noteOnly, forceMic })
 
   const formatRemaining = (value) => {
     const totalSeconds = Math.ceil(value / 1000)
@@ -152,14 +164,22 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
                       ? `Countdown: ${countdownNotesRemaining} notes left`
                       : `Countdown: ${countdownNotesRemaining} note rimanenti`
                     : isRunning
-                    ? `${getExerciseLabel(lang, noteOnly, anchorType, isChained, direction)} • ${minutes}m`
+                    ? isFreeMode
+                      ? `${getExerciseLabel(
+                          lang,
+                          noteOnly,
+                          anchorType,
+                          isChained,
+                          direction
+                        )} • ${correctAnswers}/${targetNotes}`
+                      : `${getExerciseLabel(lang, noteOnly, anchorType, isChained, direction)} • ${minutes}m`
                     : lang === EN
                     ? noteOnly
-                      ? 'Set duration, then start'
-                      : 'Set exercise and duration, then start'
+                      ? 'Set mode, then start'
+                      : 'Set exercise and mode, then start'
                     : noteOnly
-                    ? 'Imposta la durata, poi avvia'
-                    : 'Imposta esercizio e durata, poi avvia'}
+                    ? 'Imposta modalità, poi avvia'
+                    : 'Imposta esercizio e modalità, poi avvia'}
                 </div>
               </TrainerStatusPill>
             </div>
@@ -183,18 +203,49 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
                   />
                 )}
 
-                <p className="mb-2 text-sm text-gray-500">{lang === EN ? 'Duration' : 'Durata'}</p>
+                <p className="mb-2 text-sm text-gray-500">{lang === EN ? 'Mode' : 'Modalità'}</p>
                 <div className="flex justify-center gap-2">
-                  {[1, 2, 3, 4, 5].map((value) => (
-                    <button
-                      key={value}
-                      className={getSelectableButtonClass(minutes === value)}
-                      onClick={() => setMinutes(value)}
-                      disabled={isRunning}
-                    >
-                      {value}m
-                    </button>
-                  ))}
+                  <button
+                    className={getSelectableButtonClass(sessionMode === SESSION_MODE_TIMED)}
+                    onClick={() => setSessionMode(SESSION_MODE_TIMED)}
+                    disabled={isRunning}
+                  >
+                    {lang === EN ? 'Timed' : 'A tempo'}
+                  </button>
+                  <button
+                    className={getSelectableButtonClass(sessionMode === SESSION_MODE_FREE)}
+                    onClick={() => setSessionMode(SESSION_MODE_FREE)}
+                    disabled={isRunning}
+                  >
+                    Free mode
+                  </button>
+                </div>
+
+                <p className="mt-4 mb-2 text-sm text-gray-500">
+                  {isFreeMode ? (lang === EN ? 'Target notes' : 'Note target') : lang === EN ? 'Duration' : 'Durata'}
+                </p>
+                <div className="flex justify-center gap-2">
+                  {isFreeMode
+                    ? [50, 100, 150].map((value) => (
+                        <button
+                          key={value}
+                          className={getSelectableButtonClass(targetNotes === value)}
+                          onClick={() => setTargetNotes(value)}
+                          disabled={isRunning}
+                        >
+                          {value}
+                        </button>
+                      ))
+                    : [1, 2, 3, 4, 5].map((value) => (
+                        <button
+                          key={value}
+                          className={getSelectableButtonClass(minutes === value)}
+                          onClick={() => setMinutes(value)}
+                          disabled={isRunning}
+                        >
+                          {value}m
+                        </button>
+                      ))}
                 </div>
 
                 {isMicSettingsVisible && (
@@ -255,7 +306,7 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
                         setErrorMessage(null)
                       }}
                     >
-                      {isMicEnabled ? (lang === EN ? 'Mic: on' : 'Mic: on') : lang === EN ? 'Mic: off' : 'Mic: off'}
+                      {isMicEnabled ? 'Mic: on' : 'Mic: off'}
                     </button>
                   )}
                   <button
@@ -290,6 +341,10 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false, defaul
                 {isCountdown ? (
                   <p className="text-lg mb-2">
                     {lang === EN ? 'Countdown notes left' : 'Note countdown rimanenti'}: {countdownNotesRemaining}
+                  </p>
+                ) : isFreeMode ? (
+                  <p className="text-lg mb-2">
+                    {lang === EN ? 'Notes left' : 'Note rimanenti'}: {remainingNotes}
                   </p>
                 ) : (
                   <p className="text-lg mb-2">
