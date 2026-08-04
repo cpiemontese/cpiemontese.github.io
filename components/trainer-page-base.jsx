@@ -342,18 +342,16 @@ export function IntervalTrainerPage({ noteOnly = false, forceMic = false }) {
                   <p className="text-lg mb-2">
                     {lang === EN ? 'Countdown notes left' : 'Note countdown rimanenti'}: {countdownNotesRemaining}
                   </p>
-                ) : isFreeMode ? (
-                  <p className="text-lg mb-2">
-                    {lang === EN ? 'Notes left' : 'Note rimanenti'}: {remainingNotes}
-                  </p>
-                ) : (
+                ) : !isFreeMode ? (
                   <p className="text-lg mb-2">
                     {lang === EN ? 'Time left' : 'Tempo rimanente'}: {formatRemaining(remainingMs)}
                   </p>
-                )}
-                <p className="text-lg mb-6">
-                  {lang === EN ? 'Completed' : 'Completati'}: {correctAnswers}
-                </p>
+                ) : null}
+                {!isFreeMode ? (
+                  <p className="text-lg mb-6">
+                    {lang === EN ? 'Completed' : 'Completati'}: {correctAnswers}
+                  </p>
+                ) : null}
                 <p className="text-xs mb-3 text-gray-500">
                   {isCountdown
                     ? lang === EN
