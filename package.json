@@ -17,8 +17,8 @@
     "highlight.js": "^11.11.1",
     "next": "^15.3.1",
     "pitchfinder": "^2.3.4",
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
     "react-icons": "^5.7.0",
     "rehype-highlight": "^7.0.2",
     "rehype-stringify": "^10.0.1",
@@ -27,8 +27,8 @@
     "remark-rehype": "^11.1.2"
   },
   "devDependencies": {
-    "@types/node": "26.1.1",
-    "@types/react": "19.2.17",
+    "@types/node": "26.2.0",
+    "@types/react": "19.2.18",
     "autoprefixer": "^10.4.14",
     "postcss": "^8.4.21",
     "postcss-flexbugs-fixes": "^5.0.2",
